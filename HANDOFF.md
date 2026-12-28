@@ -1,8 +1,10 @@
 # 인수인계: autotab 검증 이어가기
 
-작성: 2026-12-24 · 저장소: https://github.com/kasangyong/autotab
+작성: 2026-12-24 · 갱신: 2026-12-28 · 저장소: https://github.com/kasangyong/autotab
 
 이 문서는 다른 컴퓨터에서 벤치마크 검증을 이어갈 사람(또는 에이전트)을 위한 것이다. 엔진 설명은 [README.md](README.md)와 [docs/design/automl-engine-arch.md](docs/design/automl-engine-arch.md), 지금까지의 검증 결과는 [reports/autotab 검증과 개선 결과.md](reports/autotab%20검증과%20개선%20결과.md)에 있다.
+
+> **2026-12-28: 남아 있던 벤치마크를 데스크톱에서 모두 끝냈다.** 결과는 보고서 5.1절, 6.1절, 7.1절에 있다. 아래 2절은 다시 돌린 배경, 3~6절은 재현 방법으로 남겨 둔다. 다음 작업은 보고서 9절을 본다.
 
 ## 1. 지금 상태
 
@@ -11,10 +13,10 @@
 | 엔진(라이브러리, CLI, Streamlit UI) | 완료. 테스트 70개, ruff, mypy 통과 |
 | 개발용 20개 데이터셋 비교, ablation, 1차 메타 포트폴리오 | 완료. 보고서 1~6절 |
 | 홀드아웃 40개 비교(동결 엔진) | 완료. 보고서 7절. AutoGluon medium 대비 35승 5패, 오류비 중앙값 0.923 |
-| v3 엔진(forest 첫 묶음 수정) 홀드아웃 검증 | **미완.** 노트북 CPU 경합으로 결과가 오염돼 폐기 |
-| 데이터셋 60개로 메타 포트폴리오 재시도 | **미완.** 같은 이유. zoo 평가도 같은 밤에 돌아 오염 가능성 있음 |
-| README에 홀드아웃 결과 반영 | 미완. 위 두 결과가 나온 뒤 한 번에 |
-| 이번 단계 독립 평가(위험/보통/통과) | 미완. 결과가 다 나온 뒤에 |
+| v3 엔진(forest 첫 묶음 수정) 홀드아웃 검증 | 완료(데스크톱). AutoGluon medium 대비 28승 12패, 오류비 중앙값 0.981. 보고서 7.1절 |
+| 데이터셋 60개로 메타 포트폴리오 재시도 | 완료(데스크톱). 기본 포트폴리오보다 낫지 않아(24승 36패) 기본값 유지. 보고서 6.1절 |
+| README에 홀드아웃 결과 반영 | 완료 |
+| 이번 단계 독립 평가(위험/보통/통과) | 완료. 1차 보통, 지적 사항을 고친 뒤 통과 |
 
 저장소에는 결과 요약표(`benchmarks/results/summary/`)만 있다. 데이터(`benchmarks/data/`)와 실행별 원자료(`benchmarks/results/runs/`, `zoo/`, `portfolios/`)는 용량 때문에 올리지 않았다. 새 컴퓨터에서는 처음부터 다시 만든다.
 
@@ -44,7 +46,7 @@ python -m venv .venv
 
 # 2) AutoGluon (노트북에서는 1.6.4)
 python -m venv ~/venvs/ag
-~/venvs/ag/bin/pip install autogluon
+~/venvs/ag/bin/pip install autogluon "fastdownload==0.0.7" "plum-dispatch==2.10.1"   # 두 버전을 고정해야 fastai 신경망이 학습됨(Windows에서 확인)
 
 # 3) FLAML (노트북에서는 2.8.0)
 python -m venv ~/venvs/flaml
@@ -80,11 +82,13 @@ $PY build_portfolio.py
 $PY run_autotab.py --system autotab_meta
 
 # 4. 채점
-$PY score.py --systems autotab,autogluon_medium,flaml,lgbm_default --reference autotab --group holdout --name main_holdout
-$PY score.py --systems autotab,autogluon_medium,flaml,lgbm_default --reference autotab --group dev --name main_dev
-$PY score.py --systems autotab,autogluon_medium,flaml,lgbm_default --reference autotab --group all --name main_all
-$PY score.py --systems autotab_meta,autotab --reference autotab_meta --group all --name meta_portfolio
-$PY ablation.py
+# --name을 바꿔서 저장소에 있는 기존 요약(접미사 없음 = 노트북, _pc = 데스크톱)을 덮어쓰지 않는다
+$PY score.py --systems autotab,autogluon_medium,flaml,lgbm_default --reference autotab --group holdout --name main_holdout_NEW
+$PY score.py --systems autotab,autogluon_medium,flaml,lgbm_default --reference autotab --group dev --name main_dev_NEW
+$PY score.py --systems autotab,autogluon_medium,flaml,lgbm_default --reference autotab --group all --name main_all_NEW
+$PY score.py --systems autotab,autogluon_medium,flaml,lgbm_default --reference autotab --group holdout --exclude brazilian-houses --name main_holdout_NEW_no_brazilian
+$PY score.py --systems autotab_meta,autotab --reference autotab_meta --group all --name meta_portfolio_NEW
+$PY ablation.py --name ablation_NEW
 ```
 
 메모:
@@ -95,7 +99,7 @@ $PY ablation.py
 
 ## 5. 오염 점검
 
-`common.run_all`이 실행마다 `info.json`에 `foreign_cpu`를 기록한다. 실행하는 동안 **다른 프로세스**가 쓴 CPU 비율이다(0~1). 지금 구현은 Windows API(`GetSystemTimes`)를 쓰기 때문에 **Linux에서는 NaN이 기록된다.** Linux로 옮기면 `benchmarks/common.py`의 `_system_busy_seconds()`를 `/proc/stat` 기반으로 바꿔야 한다(user+nice+system+irq+softirq+steal 합계를 USER_HZ로 나눔).
+`common.run_all`이 실행마다 `info.json`에 `foreign_cpu`를 기록한다. 실행하는 동안 **다른 프로세스**가 쓴 CPU 비율이다(0~1). 지금 구현은 Windows API(`GetSystemTimes`)를 쓰기 때문에 **Linux에서는 NaN이 기록된다.** Linux로 옮기면 `benchmarks/common.py`의 `_system_busy_seconds()`를 `/proc/stat` 기반으로 바꿔야 한다(user+nice+system+irq+softirq+steal 합계를 USER_HZ로 나눔). 자기 프로세스의 CPU를 재는 `_own_cpu_seconds()`도 Linux에서는 자식 프로세스를 전혀 세지 않으므로 같이 바꾼다. 그대로 두면 AutoGluon처럼 자식 프로세스를 쓰는 실행이 오염으로 잘못 잡힌다.
 
 채점 전에 아래로 오염된 실행을 찾아 지우고 다시 돌린다.
 
@@ -104,7 +108,8 @@ $PY - <<'EOF'
 import json, glob, os, shutil
 for f in glob.glob("results/runs/*/*/seed*/info.json"):
     j = json.load(open(f))
-    if j.get("foreign_cpu", 0) > 0.10:
+    # LightGBM 기준선은 1초 안팎에 끝나고 시간 예산이 없어 이 기준에서 뺀다
+    if j["system"] != "lgbm_default" and j.get("foreign_cpu", 0) > 0.10:
         print("contaminated:", f, j["foreign_cpu"])
         # shutil.rmtree(os.path.dirname(f))   # 확인 후 주석 해제
 EOF
@@ -116,7 +121,7 @@ EOF
 
 - **홀드아웃은 v3 엔진에는 완전히 깨끗하지 않다.** forest 수정은 홀드아웃의 online-news에서 시간 초과(110초)를 보고 만든 것이다. 정확도를 바꾸는 수정은 아니지만, 보고서에는 이 사실을 적는다. 새 컴퓨터에서 `autotab`으로 돌리는 엔진이 바로 이 v3다.
 - **brazilian-houses는 따로 본다.** 타깃이 다른 컬럼의 합이라, 선형 모델이 있는 autotab이 거의 0 오류를 낸다. 기하평균 오류비를 크게 끌어내리므로 이 데이터셋을 뺀 수치와 중앙값을 같이 보고한다.
-- **AutoGluon은 fastai 없이 돌았다**(노트북 환경에서 import 실패). 새 환경에서는 `import fastai`가 되는지 확인하고, 되면 신경망까지 포함된 결과라고 적는다.
+- **AutoGluon의 fastai는 노트북에서 빠졌고 데스크톱에서는 포함됐다.** `import fastai`가 돼도 학습에서 실패할 수 있다. 로그에 `NeuralNetFastAI to fail`이 없는지 확인한다.
 - **메타 포트폴리오 1차 결과는 실패였다**(20개, 9승 11패). 이번 재시도는 데이터셋 수만 늘리고 greedy 방식(순위 기반)은 그대로 둔다. 두 가지를 같이 바꾸면 무엇이 효과를 냈는지 가릴 수 없다. 그래도 낫지 않으면 다음 후보는 OOF 예측을 저장하는 앙상블 기준 greedy(TabRepo식)다. 이걸 하려면 `zoo.py`가 OOF를 저장하도록 고쳐야 한다.
 
 ## 7. 끝난 뒤 할 일

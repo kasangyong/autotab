@@ -20,6 +20,7 @@ Also reports the validation-vs-test optimism of the shipped ensemble and best si
 
 from __future__ import annotations
 
+import argparse
 import json
 
 import numpy as np
@@ -90,6 +91,9 @@ def replay(path) -> tuple[list[dict], dict]:
 
 
 def main() -> None:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--name", default="ablation", help="output file name in results/summary")
+    args = parser.parse_args()
     rows, gaps = [], []
     for path in sorted((RUNS / "autotab").glob("*/seed*")):
         if (path / "details.npz").exists():
@@ -125,9 +129,9 @@ def main() -> None:
     text += gap_table.to_markdown(floatfmt=".4f")
     text += f"\n\nMean models per run: {g['n_models'].mean():.1f}, of which HPO: {g['n_hpo'].mean():.1f}\n"
     SUMMARY.mkdir(parents=True, exist_ok=True)
-    (SUMMARY / "ablation.md").write_text(text, encoding="utf-8")
-    df.to_csv(SUMMARY / "ablation.csv", index=False)
-    g.to_csv(SUMMARY / "ablation_gaps.csv", index=False)
+    (SUMMARY / f"{args.name}.md").write_text(text, encoding="utf-8")
+    df.to_csv(SUMMARY / f"{args.name}.csv", index=False)
+    g.to_csv(SUMMARY / f"{args.name}_gaps.csv", index=False)
     print(text)
 
 

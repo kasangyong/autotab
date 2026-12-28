@@ -113,11 +113,13 @@ def summarize(df: pd.DataFrame, reference: str) -> str:
         if other == reference:
             continue
         a, b = per_ds[reference], per_ds[other]
-        ratio = np.exp(np.mean(np.log(np.maximum(a, 1e-12) / np.maximum(b, 1e-12))))
+        ratios = np.maximum(a, 1e-12) / np.maximum(b, 1e-12)
+        ratio = np.exp(np.mean(np.log(ratios)))
         try:
             p = wilcoxon(a, b).pvalue if (a != b).any() else 1.0
+            p_ratio = wilcoxon(np.log(ratios)).pvalue if (a != b).any() else 1.0  # unit-free across metrics
         except ValueError:
-            p = float("nan")
+            p = p_ratio = float("nan")
         rows.append(
             {
                 "vs": other,
@@ -125,7 +127,9 @@ def summarize(df: pd.DataFrame, reference: str) -> str:
                 "ties": int((a == b).sum()),
                 "losses": int((a > b).sum()),
                 "error_ratio_geomean": round(float(ratio), 4),
+                "error_ratio_median": round(float(np.median(ratios)), 4),
                 "wilcoxon_p": round(float(p), 4),
+                "wilcoxon_p_log_ratio": round(float(p_ratio), 4),
             }
         )
     lines.append(pd.DataFrame(rows).to_markdown(index=False))
@@ -145,10 +149,13 @@ def main() -> None:
     parser.add_argument("--reference", default="autotab")
     parser.add_argument("--name", default="comparison")
     parser.add_argument("--group", default="all", choices=["all", "dev", "holdout"])
+    parser.add_argument("--exclude", default=None, help="comma list of datasets to leave out")
     args = parser.parse_args()
     df = collect(parse_list(args.systems))
     if args.group != "all" and not df.empty:
         df = df[df["dataset"].map(dataset_group) == args.group]
+    if args.exclude and not df.empty:
+        df = df[~df["dataset"].isin(parse_list(args.exclude) or [])]
     if df.empty:
         raise SystemExit("no runs found")
     df = complete_tasks(df)

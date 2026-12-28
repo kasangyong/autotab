@@ -58,16 +58,21 @@ CSV 업로드 → 타깃·지표·시간 선택 → 학습 진행 상황 실시�
 
 ## 벤치마크
 
-OpenML 20개 데이터셋(이진 8, 다중 6, 회귀 6) × seed 3, 시간 예산 60초, 4코어 CPU 노트북에서 AutoGluon 1.6.4, FLAML 2.8과 비교했다. 오류 지표는 1−AUC, log_loss, RMSE.
+OpenML 데이터셋 60개 × seed 3, 시간 예산 60초, 6코어 데스크톱(i5-10400F, CPU만 사용)에서 AutoGluon 1.6.4(medium_quality, 기본값), FLAML 2.8과 비교했다. 오류 지표는 1−AUC, log_loss, RMSE. 엔진을 만들 때 쓴 20개(dev)와 나중에 추가한 40개(holdout)를 나눠서 적는다.
 
-| autotab 대비 | 승-패 (데이터셋) | 오류비 기하평균 | Wilcoxon p |
-|---|---|---|---|
-| AutoGluon medium_quality (기본값) | 13-7 | 0.983 | 0.11 |
-| AutoGluon best_quality (순차 fold, DyStack 끔) | 17-3 | 0.926 | 0.001 |
-| FLAML | 18-2 | 0.967 | <0.001 |
-| LightGBM 기본값 1개 | 20-0 | 0.832 | <0.001 |
+| autotab 대비 | holdout 승-패 | holdout 오류비 중앙값 | holdout p | dev 승-패 | dev 오류비 중앙값 | dev p |
+|---|---|---|---|---|---|---|
+| AutoGluon medium_quality | 28-12 | 0.981 | 0.23 / 0.015 | 11-9 | 0.997 | 0.25 / 0.96 |
+| FLAML | 35-5 | 0.947 | <0.001 / <0.001 | 18-2 | 0.939 | <0.001 / 0.002 |
+| LightGBM 기본값 1개 | 38-2 | 0.875 | <0.001 / <0.001 | 20-0 | 0.843 | <0.001 / <0.001 |
 
-오류비 < 1 이면 autotab의 오류가 낮다. AutoGluon medium과의 차이는 통계적으로 유의하지 않다(이진 분류는 7-1로 앞서고, 다중 분류와 회귀는 비슷). 60초는 짧은 예산이고, 데이터셋 20개는 결론을 일반화하기에 적다. 자세한 결과와 과정은 [reports/autotab 검증과 개선 결과.md](reports/autotab%20검증과%20개선%20결과.md).
+오류비 < 1 이면 autotab의 오류가 낮다. p는 Wilcoxon 검정이고, 앞은 오류의 원래 단위로, 뒤는 단위 영향을 없앤 오류비로 계산한 값이다.
+
+- **AutoGluon medium과는 대체로 비슷하다.** holdout에서 이기는 데이터셋은 더 많지만 폭이 작고, 유의성은 검정 방식에 따라 갈린다. holdout 이진 분류는 15-1로 앞서지만 dev 이진 분류는 4-4이고, holdout 다중 분류는 5-7로 약간 밀린다.
+- **기계에 따라 결과가 달라진다.** 앞서 4코어 노트북에서는 holdout 35-5였지만, 더 빠른 CPU에서 AutoGluon의 신경망까지 포함해 돌리자 격차가 크게 줄었다.
+- 60초는 짧은 예산이고, 데이터는 최대 2만 행이다. 더 긴 예산이나 큰 데이터에서의 순위는 측정하지 않았다.
+
+자세한 결과와 과정은 [reports/autotab 검증과 개선 결과.md](reports/autotab%20검증과%20개선%20결과.md).
 
 재현 (`pip install -e ".[bench]"`, AutoGluon과 FLAML은 각자 별도 venv에 설치해 실행):
 
@@ -78,7 +83,7 @@ python run_autotab.py --system autotab              # autotab / autotab_stack / 
 <ag-venv>/python run_autogluon.py --preset medium_quality
 <flaml-venv>/python run_flaml.py
 python score.py --systems autotab,autogluon_medium,flaml --reference autotab
-python ablation.py                                  # 구성요소 기여도 (저장된 모델별 예측으로 재계산)
+python ablation.py --name ablation_NEW                 # 구성요소 기여도 (저장된 모델별 예측으로 재계산)
 python zoo.py && python build_portfolio.py           # 설정 평가 행렬 → 학습 포트폴리오
 ```
 
@@ -93,14 +98,14 @@ python zoo.py && python build_portfolio.py           # 설정 평가 행렬 → 
 ## 알려진 한계
 
 - 자유 텍스트 컬럼은 범주로만 처리한다.
-- 기본 포트폴리오는 수작업 순서다. 벤치마크 데이터셋 20개로 메타학습한 포트폴리오를 leave-one-dataset-out으로 시험했지만 더 낫지 않았다(9-11, 오류비 1.03). 메타학습에는 훨씬 많은 데이터셋이 필요하다.
-- 60초 예산에서는 HPO가 도움이 되지 않았다(HPO 없는 쪽이 1-5로 약간 나음, p=0.075). 더 긴 예산에서의 효과는 측정하지 않았다.
-- L2 stacking에는 stacked-overfitting 자동 검사(DyStack)가 없다. 60초 예산에서 stacking은 효과가 없었다(9승 1무 10패, p=0.81). 기본값이 꺼져 있다.
+- 기본 포트폴리오는 수작업 순서다. 벤치마크 데이터셋으로 메타학습한 포트폴리오를 leave-one-dataset-out으로 두 번 시험했지만 더 낫지 않았다(20개로 9-11, 60개로 24-36).
+- 60초 예산에서는 HPO가 도움이 되지 않았다(데스크톱 60개에서 HPO 있는 쪽 기준 17승 12패 31동점, p=0.57. 180회 중 94회는 HPO가 한 번도 실행되지 않음). 더 긴 예산에서의 효과는 측정하지 않았다.
+- L2 stacking에는 stacked-overfitting 자동 검사(DyStack)가 없다. 60초 예산에서 stacking은 효과가 없었다(노트북, dev 20개에서 9승 1무 10패, p=0.81). 기본값이 꺼져 있다.
 - holdout 검증(10만 행 초과 시 자동)에서는 학습 행에 OOF가 없어서 stacking을 건너뛴다.
-- 선형·KNN은 학습 도중 deadline을 확인하지 않는다. 시간 준수는 2만 행 이하에서만 측정했다(60초 예산에 최대 60.7초).
+- 선형·KNN은 학습 도중 deadline을 확인하지 않는다. 시간 준수는 2만 행 이하에서만 측정했다(60초 예산에 6코어 데스크톱 최대 60.2초. forest 수정 전 4코어 노트북에서는 최대 110초까지 넘긴 실행이 있었다).
 - GBDT가 early stopping 전에 deadline으로 멈추면 그 시점까지의 트리를 모두 쓴다.
 - MLP는 epoch 사이에만 deadline을 확인하므로 epoch 하나만큼 넘길 수 있다(큰 데이터·큰 망에서 수 초). 이 확인은 sklearn 내부 메서드(`_update_no_improvement_count`)에 기대며 sklearn 1.9에서 확인했다. 메서드가 없으면 import 시 경고를 낸다.
-- fold의 검증 행을 early stopping에도 쓴다(AutoGluon과 같은 방식). 벤치마크에서 검증 오류는 test 오류보다 오히려 약간 높게 나와 낙관 편향은 관찰되지 않았다.
+- fold의 검증 행을 early stopping에도 쓴다(AutoGluon과 같은 방식). 벤치마크 60개에서 체계적인 낙관 편향은 관찰되지 않았지만, 일부 데이터셋에서는 검증 AUC가 test보다 0.03~0.05 높았다.
 - Foundation model 플러그인은 GPU 환경에서 실제 가중치로 검증하지 못했다.
 
 ## 라이선스
