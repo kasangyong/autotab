@@ -14,7 +14,13 @@ import pandas as pd
 
 from autotab.bagging import BaggedModel
 from autotab.budget import TimeBudget, TimeLimitExceeded
-from autotab.ensemble import EnsembleResult, caruana_selection, weighted_prediction
+from autotab.ensemble import (
+    EnsembleResult,
+    apply_temperature,
+    caruana_selection,
+    fit_temperature,
+    weighted_prediction,
+)
 from autotab.models.base import BaseModel
 from autotab.models.registry import get_model_class
 from autotab.portfolio import ModelConfig
@@ -47,6 +53,8 @@ class TrainerConfig:
 
 
 class Trainer:
+    temperature: float = 1.0  # class-level default so models saved before calibration still load
+
     def __init__(
         self,
         task: Task,
@@ -254,6 +262,11 @@ class Trainer:
             n_iter=self.config.ensemble_size,
             deadline=self.budget.deadline,
         )
+        if self.task.metric.name == "log_loss" and self.budget.remaining() > 0:
+            mask = self.splits.mask
+            blended = weighted_prediction({n: self.oof[n][mask] for n in self.ensemble.weights}, self.ensemble.weights)
+            self.temperature = fit_temperature(blended, y[mask], self.task.metric)
+            self.ensemble.score = self.task.metric.score(y[mask], apply_temperature(blended, self.temperature))
         logger.info(
             "Ensemble %s val=%.5f weights=%s",
             self.task.metric.name,
@@ -307,4 +320,5 @@ class Trainer:
             X2 = self.stack_features(X, preds)
             for name in level2:
                 preds[name] = self.models[name].predict(X2)
-        return weighted_prediction({n: preds[n] for n in weights}, weights)
+        blended = weighted_prediction({n: preds[n] for n in weights}, weights)
+        return blended if self.temperature == 1.0 else apply_temperature(blended, self.temperature)

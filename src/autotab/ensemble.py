@@ -9,6 +9,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 import numpy as np
+from scipy.optimize import minimize_scalar
 
 from autotab.budget import seconds_left
 from autotab.metrics import Metric
@@ -54,6 +55,23 @@ def caruana_selection(
     total = best_counts.sum()
     weights = {n: c / total for n, c in zip(names, best_counts, strict=True) if c > 0}
     return EnsembleResult(weights, float(best_score), trajectory)
+
+
+def apply_temperature(proba: np.ndarray, temperature: float) -> np.ndarray:
+    """Sharpen (temperature < 1) or soften (> 1) class probabilities; the predicted class is unchanged."""
+    logits = np.log(np.clip(proba, 1e-15, 1.0)) / temperature
+    scaled = np.exp(logits - logits.max(axis=1, keepdims=True))
+    return scaled / scaled.sum(axis=1, keepdims=True)
+
+
+def fit_temperature(proba: np.ndarray, y: np.ndarray, metric: Metric) -> float:
+    """Temperature with the best out-of-fold score (averaging models leaves probabilities underconfident)."""
+
+    def loss(log_t: float) -> float:
+        return -metric.score(y, apply_temperature(proba, float(np.exp(log_t))))
+
+    result = minimize_scalar(loss, bounds=(np.log(0.3), np.log(3.0)), method="bounded")
+    return float(np.exp(result.x)) if result.fun < loss(0.0) else 1.0
 
 
 def weighted_prediction(preds: dict[str, np.ndarray], weights: dict[str, float]) -> np.ndarray:

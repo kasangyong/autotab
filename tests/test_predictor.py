@@ -148,3 +148,13 @@ def test_auc_ensemble_excludes_dummy_and_predicts_both_classes(binary_df, fast_p
     pred = p.predict(binary_df)
     assert pred.nunique() == 2
     assert (pred == binary_df["target"]).mean() > 0.8
+
+
+@pytest.mark.parametrize("dataset, metric, calibrated", [("multiclass_df", None, True), ("binary_df", None, False)])
+def test_calibration_only_for_log_loss(dataset, metric, calibrated, request, fast_portfolio, tmp_path):
+    df = request.getfixturevalue(dataset)
+    p = Predictor("target", eval_metric=metric, verbosity=0)
+    p.fit(df, time_limit=60, portfolio=fast_portfolio, hpo=False, n_jobs=2)
+    assert (p.trainer.temperature != 1.0) == calibrated
+    loaded = Predictor.load(p.save(tmp_path))
+    pd.testing.assert_frame_equal(loaded.predict_proba(df), p.predict_proba(df))

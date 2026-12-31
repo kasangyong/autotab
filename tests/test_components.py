@@ -6,7 +6,7 @@ import pytest
 
 from autotab.budget import TimeBudget
 from autotab.data import FeaturePreprocessor
-from autotab.ensemble import caruana_selection
+from autotab.ensemble import apply_temperature, caruana_selection, fit_temperature
 from autotab.metrics import BINARY, MULTICLASS, REGRESSION, get_metric
 from autotab.models.fm import available_fm_models
 from autotab.models.registry import MODEL_REGISTRY
@@ -158,3 +158,23 @@ def test_caruana_stops_at_deadline():
     preds = {f"m{i}": np.column_stack([1 - p, p]) for i, p in enumerate(rng.random((5, 200)))}
     res = caruana_selection(preds, y, get_metric("roc_auc", BINARY), n_iter=50, deadline=0.0)
     assert len(res.trajectory) == 1 and sum(res.weights.values()) == pytest.approx(1.0)
+
+
+def test_temperature_sharpens_underconfident_probabilities():
+    rng = np.random.default_rng(0)
+    true = rng.dirichlet([0.3, 0.3, 0.3], size=4000)
+    y = np.array([rng.choice(3, p=row) for row in true])
+    metric = get_metric("log_loss", MULTICLASS)
+    flat = apply_temperature(true, 2.0)
+    t = fit_temperature(flat, y, metric)
+    fixed = apply_temperature(flat, t)
+    assert t == pytest.approx(0.5, abs=0.05)
+    assert metric.score(y, fixed) > metric.score(y, flat)
+    assert (fixed.argmax(axis=1) == flat.argmax(axis=1)).all()
+    np.testing.assert_allclose(fixed.sum(axis=1), 1.0)
+
+
+def test_temperature_handles_zero_probabilities():
+    out = apply_temperature(np.array([[1.0, 0.0, 0.0], [0.0, 0.0, 1.0]]), 0.3)
+    assert np.isfinite(out).all()
+    np.testing.assert_allclose(out.sum(axis=1), 1.0)
