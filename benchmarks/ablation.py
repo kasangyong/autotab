@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import argparse
 import json
+from concurrent.futures import ProcessPoolExecutor
 
 import numpy as np
 import pandas as pd
@@ -93,16 +94,17 @@ def replay(path) -> tuple[list[dict], dict]:
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--name", default="ablation", help="output file name in results/summary")
+    parser.add_argument("--system", default="autotab", help="autotab* result folder to replay")
     args = parser.parse_args()
     rows, gaps = [], []
-    for path in sorted((RUNS / "autotab").glob("*/seed*")):
-        if (path / "details.npz").exists():
-            r, g = replay(path)
+    paths = [p for p in sorted((RUNS / args.system).glob("*/seed*")) if (p / "details.npz").exists()]
+    with ProcessPoolExecutor(max_workers=6) as pool:
+        for r, g in pool.map(replay, paths):
             rows += r
             gaps.append(g)
     df = pd.DataFrame(rows)
-    base = collect(["lgbm_default", "autotab"])
-    shipped = base[base["system"] == "autotab"].set_index(["dataset", "seed"])["error"]
+    base = collect(["lgbm_default", args.system])
+    shipped = base[base["system"] == args.system].set_index(["dataset", "seed"])["error"]
     replayed = df[df["system"] == "shipped"].set_index(["dataset", "seed"])["error"]
     mismatch = (replayed - shipped.reindex(replayed.index)).abs().max()
 
